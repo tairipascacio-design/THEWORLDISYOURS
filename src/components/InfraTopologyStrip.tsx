@@ -1,4 +1,12 @@
-import { Cpu, Database, KeyRound, RefreshCw, Server, Smartphone } from 'lucide-react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { TopologyStatus } from '../types/tug777';
 
 interface InfraTopologyStripProps {
@@ -17,12 +25,17 @@ export function InfraTopologyStrip({
       key: 'ubuntu',
       label: 'Servidor Ubuntu',
       value: topology
-        ? `${topology.ubuntuHost.mode.toUpperCase()} · ${topology.ubuntuHost.status === 'online' ? 'Activo' : topology.ubuntuHost.status === 'degraded' ? 'Parcial' : 'Sin conexión'}`
+        ? `${topology.ubuntuHost.mode.toUpperCase()} · ${
+            topology.ubuntuHost.status === 'online'
+              ? 'Activo'
+              : topology.ubuntuHost.status === 'degraded'
+                ? 'Parcial'
+                : 'Sin conexión'
+          }`
         : 'Sondeando...',
-      detail: topology?.ubuntuHost.detail || 'Verificando host',
       ok: topology?.ubuntuHost.status === 'online',
       warn: topology?.ubuntuHost.status === 'degraded',
-      icon: Server,
+      icon: 'server-outline' as const,
     },
     {
       key: 'pb',
@@ -30,10 +43,9 @@ export function InfraTopologyStrip({
       value: topology
         ? `${topology.pocketbase.status === 'online' ? 'Conectado' : 'Local / Inactivo'} · :${topology.pocketbase.port}`
         : 'Sondeando...',
-      detail: topology?.pocketbase.detail || 'Verificando puerto',
       ok: topology?.pocketbase.status === 'online',
       warn: topology?.pocketbase.status === 'offline',
-      icon: Database,
+      icon: 'layers-outline' as const,
     },
     {
       key: 'ai',
@@ -45,10 +57,9 @@ export function InfraTopologyStrip({
             ? 'Parcial'
             : 'Sin configurar'
         : 'Sondeando...',
-      detail: topology?.aiRouter.detail || 'Verificando modelos',
       ok: topology?.aiRouter.status === 'online',
       warn: topology?.aiRouter.status === 'degraded',
-      icon: Cpu,
+      icon: 'hardware-chip-outline' as const,
     },
     {
       key: 'android',
@@ -58,10 +69,9 @@ export function InfraTopologyStrip({
           ? 'JDK + Gradle listos'
           : 'Solo Web / Bundle'
         : 'Sondeando...',
-      detail: topology?.androidEngine.detail || 'Verificando toolchain',
       ok: topology?.androidEngine.status === 'ready',
       warn: topology?.androidEngine.status !== 'ready',
-      icon: Smartphone,
+      icon: 'phone-portrait-outline' as const,
     },
     {
       key: 'keystore',
@@ -71,58 +81,114 @@ export function InfraTopologyStrip({
           ? 'Firmado listo'
           : 'Pendiente'
         : 'Sondeando...',
-      detail: topology?.keystore.detail || 'Verificando archivo en disco',
       ok: topology?.keystore.status === 'verified',
       warn: topology?.keystore.status !== 'verified',
-      icon: KeyRound,
+      icon: 'key-outline' as const,
     },
   ];
 
   return (
-    <section
-      aria-label="Topología de infraestructura en tiempo real"
-      className="border-b border-[#d4af37]/20 bg-[#050505]/95 px-4 py-3 sm:px-6"
-    >
-      <div className="mx-auto flex max-w-[1360px] flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {nodes.map((node) => {
-            const Icon = node.icon;
-            const statusColor = node.ok
-              ? 'text-emerald-400'
-              : node.warn
-                ? 'text-amber-300'
-                : 'text-rose-400';
+    <View style={styles.strip}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.nodesRow}
+      >
+        {nodes.map((node) => {
+          const statusColor = node.ok
+            ? '#34d399'
+            : node.warn
+              ? '#fcd34d'
+              : '#fb7185';
+          return (
+            <View key={node.key} style={styles.nodeCard}>
+              <Ionicons name={node.icon} size={16} color={statusColor} />
+              <View style={styles.nodeTextWrap}>
+                <Text style={styles.nodeLabel} numberOfLines={1}>
+                  {node.label}
+                </Text>
+                <Text
+                  style={[styles.nodeValue, { color: statusColor }]}
+                  numberOfLines={1}
+                >
+                  {node.value}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
 
-            return (
-              <div
-                key={node.key}
-                title={node.detail}
-                className="flex items-start gap-2.5 rounded-lg border border-neutral-800/90 bg-black/70 px-3 py-2"
-              >
-                <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${statusColor}`} aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-medium text-neutral-400 truncate">
-                    {node.label}
-                  </div>
-                  <div className={`text-xs font-semibold tabular-nums truncate ${statusColor}`}>
-                    {node.value}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={onRefresh}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onRefresh}
           disabled={loading}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-[#d4af37]/35 bg-neutral-950 px-3 py-2 text-xs font-medium text-[#d4af37] transition hover:border-[#d4af37] hover:bg-neutral-900 disabled:opacity-50 whitespace-nowrap"
+          style={[styles.refreshBtn, loading && styles.disabled]}
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>Sondear Infra</span>
-        </button>
-      </div>
-    </section>
+          {loading ? (
+            <ActivityIndicator size="small" color="#d4af37" />
+          ) : (
+            <Ionicons name="refresh" size={14} color="#d4af37" />
+          )}
+          <Text style={styles.refreshText}>Sondear Infra</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  strip: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(212,175,55,0.2)',
+    backgroundColor: 'rgba(5,5,5,0.96)',
+    paddingVertical: 10,
+  },
+  nodesRow: {
+    paddingHorizontal: 16,
+    gap: 8,
+    alignItems: 'center',
+  },
+  nodeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: 'rgba(0,0,0,0.8)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minWidth: 165,
+  },
+  nodeTextWrap: {
+    flex: 1,
+  },
+  nodeLabel: {
+    fontSize: 11,
+    color: '#a3a3a3',
+  },
+  nodeValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.35)',
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  refreshText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#d4af37',
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+});

@@ -1,103 +1,97 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { Animated, Dimensions, StyleSheet, View, ViewStyle } from 'react-native';
 
 interface GoldParticlesCanvasProps {
   density?: number;
-  className?: string;
+  style?: ViewStyle;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  r: number;
-  vx: number;
-  vy: number;
-  alpha: number;
-  phase: number;
+interface ParticleConfig {
+  id: number;
+  xPct: number;
+  yStartPct: number;
+  size: number;
+  duration: number;
+  delay: number;
+  glow: boolean;
 }
 
-export function GoldParticlesCanvas({ density = 42, className = '' }: GoldParticlesCanvasProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export function GoldParticlesCanvas({
+  density = 24,
+  style,
+}: GoldParticlesCanvasProps) {
+  const { height } = Dimensions.get('window');
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let width = (canvas.width = canvas.offsetWidth || window.innerWidth);
-    let height = (canvas.height = canvas.offsetHeight || window.innerHeight);
-
-    const particles: Particle[] = Array.from({ length: density }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      r: 0.7 + Math.random() * 1.9,
-      vx: (Math.random() - 0.5) * 0.28,
-      vy: -0.14 - Math.random() * 0.34,
-      alpha: 0.25 + Math.random() * 0.65,
-      phase: Math.random() * Math.PI * 2,
-    }));
-
-    const onResize = () => {
-      if (!canvas) return;
-      width = canvas.width = canvas.offsetWidth || window.innerWidth;
-      height = canvas.height = canvas.offsetHeight || window.innerHeight;
-    };
-    window.addEventListener('resize', onResize);
-
-    let rafId = 0;
-    let tick = 0;
-
-    const renderFrame = () => {
-      tick += 0.03;
-      ctx.clearRect(0, 0, width, height);
-
-      for (const p of particles) {
-        if (!prefersReduced) {
-          p.x += p.vx;
-          p.y += p.vy;
-          if (p.y < -8) {
-            p.y = height + 8;
-            p.x = Math.random() * width;
-          }
-          if (p.x < -8) p.x = width + 8;
-          if (p.x > width + 8) p.x = -8;
-        }
-
-        const twinkle = 0.55 + 0.45 * Math.sin(tick + p.phase);
-        const a = p.alpha * twinkle;
-
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 243, 176, ${a.toFixed(3)})`;
-        ctx.fill();
-
-        if (p.r > 1.5) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(212, 175, 55, ${(a * 0.2).toFixed(3)})`;
-          ctx.fill();
-        }
-      }
-
-      if (!prefersReduced) {
-        rafId = requestAnimationFrame(renderFrame);
-      }
-    };
-
-    renderFrame();
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [density]);
+  const particles = useMemo<ParticleConfig[]>(
+    () =>
+      Array.from({ length: Math.min(density, 36) }, (_, idx) => ({
+        id: idx,
+        xPct: ((idx * 37 + 13) % 96) + 2,
+        yStartPct: ((idx * 53 + 7) % 92) + 4,
+        size: 1.5 + (idx % 3) * 0.9,
+        duration: 3200 + (idx % 5) * 900,
+        delay: (idx % 6) * 450,
+        glow: idx % 3 === 0,
+      })),
+    [density],
+  );
 
   return (
-    <canvas
-      ref={canvasRef}
-      data-testid="gold-particles-canvas"
-      aria-hidden="true"
-      className={`pointer-events-none ${className}`}
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      {particles.map((p) => (
+        <ParticleDot key={p.id} config={p} containerHeight={height} />
+      ))}
+    </View>
+  );
+}
+
+function ParticleDot({
+  config,
+  containerHeight,
+}: {
+  config: ParticleConfig;
+  containerHeight: number;
+}) {
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(config.delay),
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: config.duration,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim, config.delay, config.duration]);
+
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -Math.max(80, containerHeight * 0.14)],
+  });
+
+  const opacity = anim.interpolate({
+    inputRange: [0, 0.25, 0.75, 1],
+    outputRange: [0.15, 0.85, 0.6, 0.1],
+  });
+
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: `${config.xPct}%`,
+        top: `${config.yStartPct}%`,
+        width: config.size,
+        height: config.size,
+        borderRadius: config.size,
+        backgroundColor: config.glow ? '#fff3b0' : '#d4af37',
+        opacity,
+        transform: [{ translateY }],
+      }}
     />
   );
 }

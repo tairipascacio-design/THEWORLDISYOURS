@@ -1,7 +1,17 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { KeyRound, Lock, Save, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SanitizedEnvStatus, TopologyStatus } from '../types/tug777';
-import { tugFetch } from '../utils/api';
+import { getApiBaseUrl, setRuntimeApiBaseUrl, tugFetch } from '../utils/api';
+import { SelectField } from './SelectField';
 
 interface InfraConfigPanelProps {
   env: SanitizedEnvStatus | null;
@@ -14,6 +24,7 @@ export function InfraConfigPanel({
   topology,
   onSaved,
 }: InfraConfigPanelProps) {
+  const [apiUrlOverride, setApiUrlOverride] = useState(getApiBaseUrl());
   const [form, setForm] = useState({
     PORT: '3000',
     EXEC_MODE: 'local',
@@ -41,7 +52,9 @@ export function InfraConfigPanel({
   });
   const [saving, setSaving] = useState(false);
   const [generatingKs, setGeneratingKs] = useState(false);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!env) return;
@@ -73,24 +86,36 @@ export function InfraConfigPanel({
     }));
   }, [env]);
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSave = async () => {
     setSaving(true);
     setFeedback(null);
     try {
+      if (apiUrlOverride.trim()) {
+        await setRuntimeApiBaseUrl(apiUrlOverride.trim());
+      }
       const resp = await tugFetch('/api/infra/env', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
-      const data = await resp.json();
-      if (!data.ok) {
-        setFeedback({ ok: false, text: data.error || 'Error guardando .env en disco.' });
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        env?: SanitizedEnvStatus;
+        topology?: TopologyStatus;
+      };
+      if (!data.ok || !data.env || !data.topology) {
+        setFeedback({
+          ok: false,
+          text: data.error || 'Error guardando .env en disco.',
+        });
       } else {
         onSaved(data.env, data.topology);
         setFeedback({
           ok: true,
-          text: `Archivo .env guardado en disco con permisos ${data.env.envFilePermissions || '600'}.`,
+          text: `Archivo .env guardado en disco con permisos ${
+            data.env.envFilePermissions || '600'
+          }.`,
         });
       }
     } catch (err) {
@@ -109,12 +134,22 @@ export function InfraConfigPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
-      const data = await resp.json();
-      if (!data.ok) {
-        setFeedback({ ok: false, text: data.error || 'No se pudo generar el keystore.' });
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        topology?: TopologyStatus;
+      };
+      if (!data.ok || !data.topology) {
+        setFeedback({
+          ok: false,
+          text: data.error || 'No se pudo generar el keystore.',
+        });
       } else if (env) {
         onSaved(env, data.topology);
-        setFeedback({ ok: true, text: 'Keystore tug777 generado (chmod 400) y verificado en disco.' });
+        setFeedback({
+          ok: true,
+          text: 'Keystore tug777 generado (chmod 400) y verificado en disco.',
+        });
       }
     } catch (err) {
       setFeedback({ ok: false, text: (err as Error).message });
@@ -124,394 +159,412 @@ export function InfraConfigPanel({
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-6">
-      <div className="rounded-xl border border-neutral-800 bg-[#070707] p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-4">
-          <div>
-            <h2 className="text-base font-bold text-[#fff3b0]">
-              Persistencia de Infraestructura y Credenciales (.env · 600)
-            </h2>
-            <p className="mt-1 text-xs text-neutral-400">
-              Los secretos se muestran enmascarados (****xxxx) y solo se sobrescriben si ingresas un valor nuevo.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 font-mono text-xs text-neutral-300">
-            <Lock className="h-3.5 w-3.5 text-[#d4af37]" aria-hidden="true" />
-            <span>
-              {env?.envFileExists
-                ? `.env activo (chmod ${env.envFilePermissions || '600'})`
-                : 'Se creará .env al guardar'}
-            </span>
-          </div>
-        </div>
+    <View style={styles.card}>
+      <View style={styles.headerBorder}>
+        <Text style={styles.cardTitle}>
+          Persistencia de Infraestructura y Credenciales (.env · 600)
+        </Text>
+        <Text style={styles.subtitle}>
+          Los secretos se muestran enmascarados (****xxxx) y solo se sobrescriben
+          si ingresas un valor nuevo.
+        </Text>
+        <View style={styles.envBadge}>
+          <Ionicons name="lock-closed" size={13} color="#d4af37" />
+          <Text style={[styles.mutedText, styles.mono]}>
+            {env?.envFileExists
+              ? `.env activo (chmod ${env.envFilePermissions || '600'})`
+              : 'Se creará .env al guardar'}
+          </Text>
+        </View>
+      </View>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label htmlFor="env-exec-mode" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              EXEC_MODE (Servidor Ubuntu)
-            </label>
-            <select
-              id="env-exec-mode"
-              value={form.EXEC_MODE}
-              onChange={(e) => setForm({ ...form, EXEC_MODE: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 text-sm text-white focus:border-[#d4af37] focus:outline-none"
-            >
-              <option value="local">local (Ubuntu directo)</option>
-              <option value="ssh">ssh (Ubuntu remoto)</option>
-            </select>
-          </div>
+      <View style={styles.formGap}>
+        <EnvInput
+          label="EXPO_PUBLIC_API_URL (Endpoint móvil)"
+          value={apiUrlOverride}
+          onChangeText={setApiUrlOverride}
+          placeholder="https://apps.tudominio.com"
+        />
 
-          <div>
-            <label htmlFor="env-workspace" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              WORKSPACE_DIR
-            </label>
-            <input
-              id="env-workspace"
-              type="text"
-              value={form.WORKSPACE_DIR}
-              onChange={(e) => setForm({ ...form, WORKSPACE_DIR: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
+        <SelectField
+          label="EXEC_MODE (Servidor Ubuntu)"
+          value={form.EXEC_MODE}
+          onChange={(val) => setForm({ ...form, EXEC_MODE: val })}
+          options={[
+            { label: 'local (Ubuntu directo)', value: 'local' },
+            { label: 'ssh (Ubuntu remoto)', value: 'ssh' },
+          ]}
+        />
 
-          <div>
-            <label htmlFor="env-domain" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              PUBLIC_DOMAIN (QR y enlaces)
-            </label>
-            <input
-              id="env-domain"
-              type="text"
-              value={form.PUBLIC_DOMAIN}
-              onChange={(e) => setForm({ ...form, PUBLIC_DOMAIN: e.target.value })}
-              placeholder="https://apps.tudominio.com"
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
+        <EnvInput
+          label="WORKSPACE_DIR"
+          value={form.WORKSPACE_DIR}
+          onChangeText={(v) => setForm({ ...form, WORKSPACE_DIR: v })}
+        />
+        <EnvInput
+          label="PUBLIC_DOMAIN (QR y enlaces)"
+          value={form.PUBLIC_DOMAIN}
+          onChangeText={(v) => setForm({ ...form, PUBLIC_DOMAIN: v })}
+          placeholder="https://apps.tudominio.com"
+        />
+        <EnvInput
+          label="PB_HOST (Solo localhost)"
+          value={form.PB_HOST}
+          onChangeText={(v) => setForm({ ...form, PB_HOST: v })}
+        />
+        <EnvInput
+          label="PB_PORT (PocketBase)"
+          value={form.PB_PORT}
+          onChangeText={(v) => setForm({ ...form, PB_PORT: v })}
+        />
+        <EnvInput
+          label="PB_URL"
+          value={form.PB_URL}
+          onChangeText={(v) => setForm({ ...form, PB_URL: v })}
+        />
+        <EnvInput
+          label="GEMINI_MODEL (Router /v1/ai)"
+          value={form.GEMINI_MODEL}
+          onChangeText={(v) => setForm({ ...form, GEMINI_MODEL: v })}
+          placeholder="gemini-2.5-flash"
+        />
+        <EnvInput
+          label="CUSTOM_AI_ENDPOINT (ej. warcore-local-v1)"
+          value={form.CUSTOM_AI_ENDPOINT}
+          onChangeText={(v) => setForm({ ...form, CUSTOM_AI_ENDPOINT: v })}
+          placeholder="http://127.0.0.1:11434/v1/chat/completions"
+        />
+        <EnvInput
+          label="CUSTOM_AI_MODEL"
+          value={form.CUSTOM_AI_MODEL}
+          onChangeText={(v) => setForm({ ...form, CUSTOM_AI_MODEL: v })}
+        />
+        <EnvInput
+          label="GITHUB_DEFAULT_USER"
+          value={form.GITHUB_DEFAULT_USER}
+          onChangeText={(v) => setForm({ ...form, GITHUB_DEFAULT_USER: v })}
+        />
+        <EnvInput
+          label="GITHUB_TOKEN (repos privados / cuota)"
+          value={form.GITHUB_TOKEN}
+          onChangeText={(v) => setForm({ ...form, GITHUB_TOKEN: v })}
+          placeholder={env?.maskedGithubToken || 'ghp_...'}
+          secureTextEntry
+        />
 
-          <div>
-            <label htmlFor="env-pb-host" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              PB_HOST (Solo localhost)
-            </label>
-            <input
-              id="env-pb-host"
-              type="text"
-              value={form.PB_HOST}
-              onChange={(e) => setForm({ ...form, PB_HOST: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
+        <View style={styles.sectionDivider}>
+          <EnvInput
+            label="ADMIN_USER"
+            value={form.ADMIN_USER}
+            onChangeText={(v) => setForm({ ...form, ADMIN_USER: v })}
+          />
+          <EnvInput
+            label="ADMIN_PASSWORD"
+            value={form.ADMIN_PASSWORD}
+            onChangeText={(v) => setForm({ ...form, ADMIN_PASSWORD: v })}
+            placeholder={env?.maskedAdminPassword || 'Nueva contraseña admin'}
+            secureTextEntry
+          />
+          <EnvInput
+            label="SESSION_SECRET"
+            value={form.SESSION_SECRET}
+            onChangeText={(v) => setForm({ ...form, SESSION_SECRET: v })}
+            placeholder={env?.maskedSessionSecret || 'Secreto HMAC de sesión'}
+            secureTextEntry
+          />
+        </View>
 
-          <div>
-            <label htmlFor="env-pb-port" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              PB_PORT (PocketBase)
-            </label>
-            <input
-              id="env-pb-port"
-              type="text"
-              value={form.PB_PORT}
-              onChange={(e) => setForm({ ...form, PB_PORT: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs tabular-nums text-white focus:border-[#d4af37] focus:outline-none"
+        {form.EXEC_MODE === 'ssh' ? (
+          <View style={styles.sectionDivider}>
+            <EnvInput
+              label="SSH_HOST"
+              value={form.SSH_HOST}
+              onChangeText={(v) => setForm({ ...form, SSH_HOST: v })}
+              placeholder="192.168.1.50"
             />
-          </div>
+            <EnvInput
+              label="SSH_PORT"
+              value={form.SSH_PORT}
+              onChangeText={(v) => setForm({ ...form, SSH_PORT: v })}
+            />
+            <EnvInput
+              label="SSH_USER"
+              value={form.SSH_USER}
+              onChangeText={(v) => setForm({ ...form, SSH_USER: v })}
+            />
+            <EnvInput
+              label="SSH_KEY_PATH"
+              value={form.SSH_KEY_PATH}
+              onChangeText={(v) => setForm({ ...form, SSH_KEY_PATH: v })}
+              placeholder="/root/.ssh/id_ed25519"
+            />
+          </View>
+        ) : null}
 
-          <div>
-            <label htmlFor="env-pb-url" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              PB_URL
-            </label>
-            <input
-              id="env-pb-url"
-              type="text"
-              value={form.PB_URL}
-              onChange={(e) => setForm({ ...form, PB_URL: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
+        <View style={styles.sectionDivider}>
+          <EnvInput
+            label="KEYSTORE_PATH"
+            value={form.KEYSTORE_PATH}
+            onChangeText={(v) => setForm({ ...form, KEYSTORE_PATH: v })}
+          />
+          <EnvInput
+            label="KEYSTORE_ALIAS"
+            value={form.KEYSTORE_ALIAS}
+            onChangeText={(v) => setForm({ ...form, KEYSTORE_ALIAS: v })}
+          />
+          <EnvInput
+            label="KEYSTORE_PASS"
+            value={form.KEYSTORE_PASS}
+            onChangeText={(v) => setForm({ ...form, KEYSTORE_PASS: v })}
+            placeholder={env?.maskedKeystorePass || 'Contraseña keystore'}
+            secureTextEntry
+          />
+          <EnvInput
+            label="KEY_PASS"
+            value={form.KEY_PASS}
+            onChangeText={(v) => setForm({ ...form, KEY_PASS: v })}
+            placeholder={env?.maskedKeyPass || 'Contraseña alias'}
+            secureTextEntry
+          />
+        </View>
 
-          <div>
-            <label htmlFor="env-gemini-model" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              GEMINI_MODEL (Router /v1/ai)
-            </label>
-            <input
-              id="env-gemini-model"
-              type="text"
-              list="gemini-model-presets"
-              value={form.GEMINI_MODEL}
-              onChange={(e) => setForm({ ...form, GEMINI_MODEL: e.target.value })}
-              placeholder="gemini-2.5-flash"
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-            <datalist id="gemini-model-presets">
-              <option value="gemini-2.5-flash" />
-              <option value="gemini-2.5-pro" />
-            </datalist>
-          </div>
-
-          <div>
-            <label htmlFor="env-ai-endpoint" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              CUSTOM_AI_ENDPOINT (ej. warcore-local-v1)
-            </label>
-            <input
-              id="env-ai-endpoint"
-              type="text"
-              value={form.CUSTOM_AI_ENDPOINT}
-              onChange={(e) => setForm({ ...form, CUSTOM_AI_ENDPOINT: e.target.value })}
-              placeholder="http://127.0.0.1:11434/v1/chat/completions"
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="env-ai-model" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              CUSTOM_AI_MODEL
-            </label>
-            <input
-              id="env-ai-model"
-              type="text"
-              value={form.CUSTOM_AI_MODEL}
-              onChange={(e) => setForm({ ...form, CUSTOM_AI_MODEL: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="env-gh-user" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              GITHUB_DEFAULT_USER
-            </label>
-            <input
-              id="env-gh-user"
-              type="text"
-              value={form.GITHUB_DEFAULT_USER}
-              onChange={(e) => setForm({ ...form, GITHUB_DEFAULT_USER: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="env-gh-token" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              GITHUB_TOKEN (repos privados / cuota)
-            </label>
-            <input
-              id="env-gh-token"
-              type="password"
-              value={form.GITHUB_TOKEN}
-              onChange={(e) => setForm({ ...form, GITHUB_TOKEN: e.target.value })}
-              placeholder={env?.maskedGithubToken || 'ghp_...'}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Security / Panel Auth Section */}
-        <div className="mt-5 grid grid-cols-1 gap-4 border-t border-neutral-800 pt-5 md:grid-cols-3">
-          <div>
-            <label htmlFor="env-admin-user" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              ADMIN_USER
-            </label>
-            <input
-              id="env-admin-user"
-              type="text"
-              value={form.ADMIN_USER}
-              onChange={(e) => setForm({ ...form, ADMIN_USER: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="env-admin-pass" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              ADMIN_PASSWORD
-            </label>
-            <input
-              id="env-admin-pass"
-              type="password"
-              value={form.ADMIN_PASSWORD}
-              onChange={(e) => setForm({ ...form, ADMIN_PASSWORD: e.target.value })}
-              placeholder={env?.maskedAdminPassword || 'Nueva contraseña admin'}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="env-session-secret" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              SESSION_SECRET
-            </label>
-            <input
-              id="env-session-secret"
-              type="password"
-              value={form.SESSION_SECRET}
-              onChange={(e) => setForm({ ...form, SESSION_SECRET: e.target.value })}
-              placeholder={env?.maskedSessionSecret || 'Secreto HMAC de sesión'}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {form.EXEC_MODE === 'ssh' && (
-          <div className="mt-5 grid grid-cols-1 gap-4 border-t border-neutral-800 pt-5 md:grid-cols-4">
-            <div>
-              <label htmlFor="env-ssh-host" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                SSH_HOST
-              </label>
-              <input
-                id="env-ssh-host"
-                type="text"
-                value={form.SSH_HOST}
-                onChange={(e) => setForm({ ...form, SSH_HOST: e.target.value })}
-                placeholder="192.168.1.50"
-                className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="env-ssh-port" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                SSH_PORT
-              </label>
-              <input
-                id="env-ssh-port"
-                type="text"
-                value={form.SSH_PORT}
-                onChange={(e) => setForm({ ...form, SSH_PORT: e.target.value })}
-                className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs tabular-nums text-white focus:border-[#d4af37] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="env-ssh-user" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                SSH_USER
-              </label>
-              <input
-                id="env-ssh-user"
-                type="text"
-                value={form.SSH_USER}
-                onChange={(e) => setForm({ ...form, SSH_USER: e.target.value })}
-                className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="env-ssh-key" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                SSH_KEY_PATH
-              </label>
-              <input
-                id="env-ssh-key"
-                type="text"
-                value={form.SSH_KEY_PATH}
-                onChange={(e) => setForm({ ...form, SSH_KEY_PATH: e.target.value })}
-                placeholder="/root/.ssh/id_ed25519"
-                className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Keystore Section */}
-        <div className="mt-5 grid grid-cols-1 gap-4 border-t border-neutral-800 pt-5 md:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label htmlFor="env-ks-path" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              KEYSTORE_PATH
-            </label>
-            <input
-              id="env-ks-path"
-              type="text"
-              value={form.KEYSTORE_PATH}
-              onChange={(e) => setForm({ ...form, KEYSTORE_PATH: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="env-ks-alias" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              KEYSTORE_ALIAS
-            </label>
-            <input
-              id="env-ks-alias"
-              type="text"
-              value={form.KEYSTORE_ALIAS}
-              onChange={(e) => setForm({ ...form, KEYSTORE_ALIAS: e.target.value })}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="env-ks-pass" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              KEYSTORE_PASS
-            </label>
-            <input
-              id="env-ks-pass"
-              type="password"
-              value={form.KEYSTORE_PASS}
-              onChange={(e) => setForm({ ...form, KEYSTORE_PASS: e.target.value })}
-              placeholder={env?.maskedKeystorePass || 'Contraseña keystore'}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="env-k-pass" className="mb-1.5 block text-xs font-medium text-neutral-300">
-              KEY_PASS
-            </label>
-            <input
-              id="env-k-pass"
-              type="password"
-              value={form.KEY_PASS}
-              onChange={(e) => setForm({ ...form, KEY_PASS: e.target.value })}
-              placeholder={env?.maskedKeyPass || 'Contraseña alias'}
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Read-only Gemini status */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-black/80 px-4 py-3 text-xs">
-          <div className="flex items-center gap-2">
-            <ShieldCheck
-              className={`h-4 w-4 ${env?.hasGeminiKey ? 'text-emerald-400' : 'text-amber-300'}`}
-              aria-hidden="true"
-            />
-            <span className="text-neutral-300">
+        <View style={styles.geminiStatusBox}>
+          <Ionicons
+            name="shield-checkmark"
+            size={16}
+            color={env?.hasGeminiKey ? '#34d399' : '#fcd34d'}
+          />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.geminiStatusText}>
               Gemini API (servidor):{' '}
-              <strong className="text-white">
-                {env?.hasGeminiKey
-                  ? `Configurada · Modelo ${env.GEMINI_MODEL}`
-                  : 'Pendiente en entorno del servidor'}
-              </strong>
-            </span>
-          </div>
-          <span className="font-mono text-neutral-500">
-            Workspace efectivo: {env?.RESOLVED_WORKSPACE_DIR}
-          </span>
-        </div>
+              {env?.hasGeminiKey
+                ? `Configurada · Modelo ${env.GEMINI_MODEL}`
+                : 'Pendiente en entorno del servidor'}
+            </Text>
+            <Text style={[styles.mutedText, styles.mono]}>
+              Workspace efectivo: {env?.RESOLVED_WORKSPACE_DIR || '—'}
+            </Text>
+          </View>
+        </View>
 
-        {feedback && (
-          <div
-            className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
-              feedback.ok
-                ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-                : 'border-rose-500/40 bg-rose-950/30 text-rose-200'
-            }`}
-          >
-            {feedback.text}
-          </div>
-        )}
+        {feedback ? (
+          <View style={feedback.ok ? styles.successBox : styles.errorBox}>
+            <Text style={feedback.ok ? styles.successText : styles.errorText}>
+              {feedback.text}
+            </Text>
+          </View>
+        ) : null}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => void handleGenerateKeystore()}
+        <View style={styles.actionsCol}>
+          <TouchableOpacity
+            onPress={() => void handleGenerateKeystore()}
             disabled={generatingKs}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#d4af37]/45 bg-black px-4 py-2.5 text-xs font-semibold text-[#d4af37] hover:bg-neutral-900 disabled:opacity-40 whitespace-nowrap"
+            style={[styles.outlineGoldBtn, generatingKs && styles.disabled]}
           >
-            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>
+            <Ionicons name="key-outline" size={15} color="#d4af37" />
+            <Text style={styles.outlineGoldText}>
               {generatingKs
                 ? 'Generando Keystore...'
                 : topology?.keystore.existsOnDisk
                   ? 'Regenerar Keystore tug777'
                   : 'Generar Keystore tug777 en Disco'}
-            </span>
-          </button>
+            </Text>
+          </TouchableOpacity>
 
-          <button
-            type="submit"
+          <TouchableOpacity
+            activeOpacity={0.85}
             disabled={saving}
-            className="tug777-gold-btn inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm whitespace-nowrap disabled:opacity-40"
+            onPress={() => void handleSave()}
+            style={[styles.goldBtnWrap, saving && styles.disabled]}
           >
-            <Save className="h-4 w-4" aria-hidden="true" />
-            <span>{saving ? 'Guardando...' : 'Guardar en .env (600)'}</span>
-          </button>
-        </div>
-      </div>
-    </form>
+            <LinearGradient
+              colors={['#f3d97d', '#d4af37', '#9d741c']}
+              style={styles.goldBtn}
+            >
+              <Ionicons name="save-outline" size={16} color="#050505" />
+              <Text style={styles.goldBtnText}>
+                {saving ? 'Guardando...' : 'Guardar en .env (600)'}
+              </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
   );
 }
+
+function EnvInput({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  secureTextEntry = false,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (val: string) => void;
+  placeholder?: string;
+  secureTextEntry?: boolean;
+}) {
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#525252"
+        secureTextEntry={secureTextEntry}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={styles.input}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#070707',
+    padding: 16,
+  },
+  headerBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#262626',
+    paddingBottom: 12,
+    marginBottom: 14,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#fff3b0',
+  },
+  subtitle: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#a3a3a3',
+  },
+  envBadge: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  formGap: {
+    gap: 12,
+  },
+  sectionDivider: {
+    borderTopWidth: 1,
+    borderTopColor: '#262626',
+    paddingTop: 14,
+    gap: 12,
+  },
+  label: {
+    marginBottom: 5,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#d4d4d4',
+  },
+  input: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#000000',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 12,
+    color: '#ffffff',
+  },
+  mono: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 11,
+  },
+  mutedText: {
+    fontSize: 11,
+    color: '#a3a3a3',
+  },
+  geminiStatusBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#000000',
+    padding: 12,
+  },
+  geminiStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#e5e5e5',
+    marginBottom: 2,
+  },
+  actionsCol: {
+    gap: 10,
+    marginTop: 4,
+  },
+  outlineGoldBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.45)',
+    backgroundColor: '#000000',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  outlineGoldText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#d4af37',
+  },
+  goldBtnWrap: {
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  goldBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+  },
+  goldBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#050505',
+  },
+  errorBox: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(244,63,94,0.4)',
+    backgroundColor: 'rgba(76,5,25,0.4)',
+    padding: 10,
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#fecdd3',
+  },
+  successBox: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.4)',
+    backgroundColor: 'rgba(6,78,59,0.35)',
+    padding: 10,
+  },
+  successText: {
+    fontSize: 12,
+    color: '#a7f3d0',
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+});

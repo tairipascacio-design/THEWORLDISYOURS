@@ -1,64 +1,98 @@
 import { useState } from 'react';
+import { Image, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 
 interface TugBannerProps {
-  className?: string;
-  heightClass?: string;
-  alt?: string;
+  height?: number;
+  style?: ViewStyle;
 }
 
-export function TugBanner({
-  className = '',
-  heightClass = 'h-48 sm:h-60',
-  alt = 'TUG777',
-}: TugBannerProps) {
+const BANNER_SOURCE = require('../../public/tug777-banner.jpg');
+
+export function TugBanner({ height = 176, style }: TugBannerProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <div
-      className={`relative w-full overflow-hidden bg-[#050505] border border-[#d4af37]/30 ${heightClass} ${className}`}
-    >
+    <View style={[styles.bannerContainer, { height }, style]}>
       {!imgFailed ? (
-        <img
-          src="/tug777-banner.jpg"
-          alt={alt}
-          referrerPolicy="no-referrer"
+        <Image
+          source={BANNER_SOURCE}
+          resizeMode="cover"
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover object-center"
+          style={StyleSheet.absoluteFillObject}
+          accessibilityLabel="TUG777"
         />
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(212,175,55,0.18)_0%,#050505_70%)] px-6 text-center">
-          <span className="tug777-gold-text text-5xl sm:text-6xl tracking-[0.14em]">
-            TUG777
-          </span>
-          <span className="mt-2 text-xs tracking-[0.28em] text-[#d4af37]/80 uppercase">
-            Platform Apps
-          </span>
-        </div>
+        <LinearGradient
+          colors={['rgba(212,175,55,0.22)', '#050505']}
+          style={[StyleSheet.absoluteFillObject, styles.fallbackCenter]}
+        >
+          <Text style={styles.fallbackTitle}>tug777</Text>
+          <Text style={styles.fallbackSub}>PLATFORM APPS</Text>
+        </LinearGradient>
       )}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20"
+      <LinearGradient
+        colors={['rgba(0,0,0,0.20)', 'transparent', 'rgba(0,0,0,0.68)']}
+        style={StyleSheet.absoluteFillObject}
       />
-    </div>
+    </View>
   );
 }
 
+/**
+ * Marca de agua fija en texto plano "tug777" (sin cuadros ni números separados).
+ */
 export function TugGlobalWatermarks() {
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 flex select-none items-center justify-center overflow-hidden"
-    >
-      <div className="grid -rotate-[18deg] grid-cols-2 gap-24 opacity-[0.045]">
-        {Array.from({ length: 6 }).map((_, idx) => (
-          <span
-            key={idx}
-            className="font-['Outfit'] text-7xl sm:text-8xl font-black italic tracking-[0.14em] text-[#d4af37]"
-          >
-            TUG777
-          </span>
-        ))}
-      </div>
-    </div>
+    <View pointerEvents="none" style={styles.watermarkLayer}>
+      <Text style={styles.fixedCornerWatermark}>tug777</Text>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  bannerContainer: {
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: '#050505',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.30)',
+    borderRadius: 12,
+  },
+  fallbackCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  fallbackTitle: {
+    fontSize: 38,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: 5,
+    color: '#d4af37',
+  },
+  fallbackSub: {
+    marginTop: 6,
+    fontSize: 11,
+    letterSpacing: 3.5,
+    color: 'rgba(212, 175, 55, 0.8)',
+  },
+  watermarkLayer: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 40,
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    paddingRight: 18,
+    paddingBottom: 20,
+  },
+  fixedCornerWatermark: {
+    fontSize: 15,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: 2.2,
+    color: 'rgba(229, 193, 88, 0.42)',
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+});

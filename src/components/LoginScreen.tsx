@@ -1,8 +1,25 @@
-import { FormEvent, useState } from 'react';
-import { Lock, LogIn, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { GoldParticlesCanvas } from './GoldParticlesCanvas';
 import { TugBanner } from './TugBrandMarks';
-import { setMemorySessionToken, tugFetch } from '../utils/api';
+import {
+  getApiBaseUrl,
+  setMemorySessionToken,
+  setRuntimeApiBaseUrl,
+  tugFetch,
+} from '../utils/api';
 
 interface LoginScreenProps {
   needsSetup: boolean;
@@ -10,16 +27,24 @@ interface LoginScreenProps {
 }
 
 export function LoginScreen({ needsSetup, onAuthenticated }: LoginScreenProps) {
+  const [serverUrl, setServerUrl] = useState(getApiBaseUrl());
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     setLoading(true);
     setError(null);
     try {
+      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
+      if (!cleanUrl) {
+        setError('Configura la URL del servidor (EXPO_PUBLIC_API_URL) para conectar.');
+        setLoading(false);
+        return;
+      }
+      await setRuntimeApiBaseUrl(cleanUrl);
+
       const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
       const resp = await tugFetch(endpoint, {
         method: 'POST',
@@ -29,12 +54,17 @@ export function LoginScreen({ needsSetup, onAuthenticated }: LoginScreenProps) {
           password,
         }),
       });
-      const data = await resp.json();
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        sessionToken?: string;
+        user?: string;
+      };
       if (!data.ok) {
         setError(data.error || 'No se pudo iniciar sesión.');
       } else {
         if (data.sessionToken) {
-          setMemorySessionToken(data.sessionToken);
+          await setMemorySessionToken(data.sessionToken);
         }
         onAuthenticated(data.user || username.trim());
       }
@@ -46,89 +76,241 @@ export function LoginScreen({ needsSetup, onAuthenticated }: LoginScreenProps) {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-black px-4 py-10 text-neutral-100">
-      <GoldParticlesCanvas density={48} className="fixed inset-0 h-full w-full" />
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <GoldParticlesCanvas density={28} />
 
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#d4af37]/40 bg-[#070707] shadow-[0_0_50px_rgba(212,175,55,0.16)]">
-        <TugBanner heightClass="h-36" alt="TUG777 Platform Apps" />
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.card}>
+          <TugBanner height={144} style={styles.cardBanner} />
 
-        <div className="p-6 sm:p-7">
-          <div className="mb-6 flex flex-col items-center text-center">
-            <span className="tug777-gold-text text-3xl leading-none tracking-[0.12em]">
-              TUG777
-            </span>
-            <span className="mt-1.5 text-[10px] font-semibold tracking-[0.22em] text-[#d4af37]/85">
-              PLATFORM APPS • ACCESO PROTEGIDO
-            </span>
-          </div>
+          <View style={styles.cardBody}>
+            <View style={styles.brandHeader}>
+              <Text style={styles.brandTitle}>TUG777</Text>
+              <Text style={styles.brandSubtitle}>
+                PLATFORM APPS • ACCESO PROTEGIDO
+              </Text>
+            </View>
 
-          {needsSetup && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-[#d4af37]/40 bg-black/80 px-3.5 py-2.5 text-xs text-[#fff3b0]">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#d4af37]" aria-hidden="true" />
-              <span>
-                Primer acceso detectado sin <code className="font-mono">ADMIN_PASSWORD</code> en <code className="font-mono">.env</code>. Define tus credenciales iniciales para bloquear el panel.
-              </span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="tug-login-user" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Usuario administrador
-              </label>
-              <input
-                id="tug-login-user"
-                type="text"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                className="w-full rounded-lg border border-neutral-800 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="tug-login-pass" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Contraseña
-              </label>
-              <input
-                id="tug-login-pass"
-                type="password"
-                autoComplete={needsSetup ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={needsSetup ? 'Mínimo 6 caracteres' : '••••••••'}
-                required
-                className="w-full rounded-lg border border-neutral-800 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-              />
-            </div>
-
-            {error && (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-200">
-                {error}
-              </div>
+            {needsSetup && (
+              <View style={styles.setupNotice}>
+                <Ionicons name="shield-checkmark" size={16} color="#d4af37" />
+                <Text style={styles.setupNoticeText}>
+                  Primer acceso detectado sin ADMIN_PASSWORD en .env. Define tus
+                  credenciales iniciales para bloquear el panel.
+                </Text>
+              </View>
             )}
 
-            <button
-              type="submit"
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Servidor API (EXPO_PUBLIC_API_URL)</Text>
+              <TextInput
+                value={serverUrl}
+                onChangeText={setServerUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                placeholder="https://tu-servidor-tug777.com"
+                placeholderTextColor="#525252"
+                style={[styles.input, styles.monoInput]}
+              />
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Usuario administrador</Text>
+              <TextInput
+                value={username}
+                onChangeText={setUsername}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="admin"
+                placeholderTextColor="#525252"
+                style={styles.input}
+              />
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Contraseña</Text>
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                placeholder={needsSetup ? 'Mínimo 6 caracteres' : '••••••••'}
+                placeholderTextColor="#525252"
+                style={styles.input}
+              />
+            </View>
+
+            {error && (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.85}
               disabled={loading}
-              className="tug777-gold-btn inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm disabled:opacity-50"
+              onPress={() => void handleSubmit()}
+              style={[styles.submitWrapper, loading && styles.disabled]}
             >
-              {needsSetup ? (
-                <>
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  <span>{loading ? 'Guardando acceso...' : 'Configurar Acceso y Entrar'}</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
-                  <span>{loading ? 'Verificando...' : 'Entrar al Panel TUG777'}</span>
-                </>
-              )}
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
+              <LinearGradient
+                colors={['#f3d97d', '#d4af37', '#9d741c']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.submitBtn}
+              >
+                {loading ? (
+                  <ActivityIndicator size="small" color="#050505" />
+                ) : (
+                  <Ionicons
+                    name={needsSetup ? 'lock-closed' : 'log-in'}
+                    size={16}
+                    color="#050505"
+                  />
+                )}
+                <Text style={styles.submitText}>
+                  {needsSetup
+                    ? loading
+                      ? 'Guardando acceso...'
+                      : 'Configurar Acceso y Entrar'
+                    : loading
+                      ? 'Verificando...'
+                      : 'Entrar al Panel TUG777'}
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 32,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.4)',
+    backgroundColor: '#070707',
+    overflow: 'hidden',
+  },
+  cardBanner: {
+    borderRadius: 0,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(212,175,55,0.3)',
+  },
+  cardBody: {
+    padding: 22,
+  },
+  brandHeader: {
+    alignItems: 'center',
+    marginBottom: 22,
+  },
+  brandTitle: {
+    fontSize: 30,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: 4,
+    color: '#d4af37',
+  },
+  brandSubtitle: {
+    marginTop: 4,
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 2.2,
+    color: 'rgba(212,175,55,0.85)',
+  },
+  setupNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.4)',
+    backgroundColor: 'rgba(0,0,0,0.85)',
+    padding: 12,
+  },
+  setupNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#fff3b0',
+  },
+  fieldGroup: {
+    marginBottom: 14,
+  },
+  label: {
+    marginBottom: 6,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#d4d4d4',
+  },
+  input: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#000000',
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 14,
+    color: '#ffffff',
+  },
+  monoInput: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 12,
+  },
+  errorBox: {
+    marginBottom: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(244,63,94,0.4)',
+    backgroundColor: 'rgba(76,5,25,0.4)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#fecdd3',
+  },
+  submitWrapper: {
+    marginTop: 4,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  submitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+  },
+  submitText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#050505',
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+});

@@ -1,16 +1,16 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Code2,
-  FolderGit2,
-  GitBranch,
-  Hammer,
-  Mic,
-  MicOff,
-  Plus,
-  Search,
-  Sparkles,
-  TerminalSquare,
-} from 'lucide-react';
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   filterGithubRepos,
   GithubRepoItem,
@@ -18,6 +18,7 @@ import {
   SanitizedEnvStatus,
 } from '../types/tug777';
 import { tugFetch } from '../utils/api';
+import { SelectField } from './SelectField';
 
 interface ProjectStudioProps {
   defaultGithubUser: string;
@@ -27,21 +28,6 @@ interface ProjectStudioProps {
   onSelectProject: (id: string) => void;
   onProjectCreated: (project: ProjectRecord) => void;
   onQuickBuild: (projectId: string, target: 'web' | 'apk' | 'aab') => void;
-}
-
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<ArrayLike<{ transcript: string }>>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  start: () => void;
-  stop: () => void;
-  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((ev: { error: string }) => void) | null;
-  onend: (() => void) | null;
 }
 
 export function ProjectStudio({
@@ -62,11 +48,6 @@ export function ProjectStudio({
   const [packageId, setPackageId] = useState('');
   const [creating, setCreating] = useState(false);
   const [createMsg, setCreateMsg] = useState<string | null>(null);
-
-  // Voice dictation state
-  const [listeningField, setListeningField] = useState<'desc' | 'ai' | null>(null);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   // GitHub importer state
   const [ghUser, setGhUser] = useState(defaultGithubUser || 'tairipascacio-design');
@@ -110,12 +91,13 @@ export function ProjectStudio({
     let cancelled = false;
     tugFetch(`/api/projects/${encodeURIComponent(selectedProject.id)}/files`)
       .then((r) => r.json())
-      .then((data) => {
+      .then((data: { ok?: boolean; files?: string[] }) => {
         if (!cancelled && data.ok) {
-          setFiles(data.files || []);
-          const defaultFile = (data.files || []).includes('index.html')
+          const list = data.files || [];
+          setFiles(list);
+          const defaultFile = list.includes('index.html')
             ? 'index.html'
-            : (data.files || [])[0] || null;
+            : list[0] || null;
           setActiveFile(defaultFile);
         }
       })
@@ -135,7 +117,7 @@ export function ProjectStudio({
       `/api/projects/${encodeURIComponent(selectedProject.id)}/file?path=${encodeURIComponent(activeFile)}`,
     )
       .then((r) => r.json())
-      .then((data) => {
+      .then((data: { ok?: boolean; content?: string }) => {
         if (!cancelled && data.ok) {
           setFileContent(data.content || '');
         }
@@ -146,55 +128,7 @@ export function ProjectStudio({
     };
   }, [selectedProject?.id, activeFile, selectedProject?.updatedAt]);
 
-  const toggleVoiceDictation = (target: 'desc' | 'ai') => {
-    setVoiceError(null);
-    if (listeningField === target) {
-      recognitionRef.current?.stop();
-      setListeningField(null);
-      return;
-    }
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setVoiceError('Dictado por voz (Web Speech API) no disponible en este navegador.');
-      return;
-    }
-
-    const rec = new SpeechRec();
-    rec.lang = 'es-ES';
-    rec.interimResults = false;
-    rec.continuous = false;
-
-    rec.onresult = (event) => {
-      const transcript = Array.from(event.results)
-        .map((r) => r[0]?.transcript || '')
-        .join(' ')
-        .trim();
-      if (transcript) {
-        if (target === 'desc') {
-          setAppDesc((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        } else {
-          setAiPrompt((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        }
-      }
-    };
-    rec.onerror = (ev) => {
-      setVoiceError(`Error de micrófono: ${ev.error}`);
-      setListeningField(null);
-    };
-    rec.onend = () => {
-      setListeningField(null);
-    };
-
-    recognitionRef.current = rec;
-    setListeningField(target);
-    rec.start();
-  };
-
-  const handleCreateScratch = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateScratch = async () => {
     if (!appName.trim()) {
       setCreateMsg('Escribe un nombre para la aplicación.');
       return;
@@ -212,15 +146,21 @@ export function ProjectStudio({
           packageId: packageId.trim() || undefined,
         }),
       });
-      const data = await resp.json();
-      if (!data.ok) {
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        project?: ProjectRecord;
+      };
+      if (!data.ok || !data.project) {
         setCreateMsg(data.error || 'Error creando proyecto.');
       } else {
         onProjectCreated(data.project);
         setAppName('');
         setAppDesc('');
         setPackageId('');
-        setCreateMsg(`Proyecto "${data.project.name}" creado en ${data.project.workspacePath}`);
+        setCreateMsg(
+          `Proyecto "${data.project.name}" creado en ${data.project.workspacePath}`,
+        );
       }
     } catch (err) {
       setCreateMsg((err as Error).message);
@@ -234,8 +174,14 @@ export function ProjectStudio({
     setGhLoading(true);
     setGhError(null);
     try {
-      const resp = await tugFetch(`/api/github/repos?user=${encodeURIComponent(targetUser)}`);
-      const data = await resp.json();
+      const resp = await tugFetch(
+        `/api/github/repos?user=${encodeURIComponent(targetUser)}`,
+      );
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        repos?: GithubRepoItem[];
+      };
       if (!data.ok) {
         setGhError(data.error || 'Error consultando GitHub API.');
         setGhRepos([]);
@@ -265,8 +211,12 @@ export function ProjectStudio({
           description: repo.description,
         }),
       });
-      const data = await resp.json();
-      if (!data.ok) {
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        project?: ProjectRecord;
+      };
+      if (!data.ok || !data.project) {
         setGhError(data.error || 'Error clonando repositorio.');
       } else {
         onProjectCreated(data.project);
@@ -278,8 +228,7 @@ export function ProjectStudio({
     }
   };
 
-  const handleAiScaffold = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleAiScaffold = async () => {
     if (!selectedProject || !aiPrompt.trim()) return;
     setAiRunning(true);
     setAiStatusMsg(null);
@@ -291,14 +240,25 @@ export function ProjectStudio({
           projectId: selectedProject.id,
           instruction: aiPrompt.trim(),
           provider: aiProvider,
-          model: aiProvider === 'gemini' ? configuredGeminiModel : configuredCustomModel,
+          model:
+            aiProvider === 'gemini'
+              ? configuredGeminiModel
+              : configuredCustomModel,
         }),
       });
-      const data = await resp.json();
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        code?: string;
+        error?: string;
+        summary?: string;
+        writtenFiles?: string[];
+      };
       if (!resp.ok || !data.ok) {
         setAiStatusMsg({
           ok: false,
-          text: `[HTTP ${resp.status}${data.code ? ` · ${data.code}` : ''}] ${data.error || 'Error en el router /v1/ai.'}`,
+          text: `[HTTP ${resp.status}${data.code ? ` · ${data.code}` : ''}] ${
+            data.error || 'Error en el router /v1/ai.'
+          }`,
         });
       } else {
         setAiStatusMsg({
@@ -307,8 +267,13 @@ export function ProjectStudio({
         });
         setAiPrompt('');
         onSelectProject(selectedProject.id);
-        const filesResp = await tugFetch(`/api/projects/${encodeURIComponent(selectedProject.id)}/files`);
-        const filesData = await filesResp.json();
+        const filesResp = await tugFetch(
+          `/api/projects/${encodeURIComponent(selectedProject.id)}/files`,
+        );
+        const filesData = (await filesResp.json()) as {
+          ok?: boolean;
+          files?: string[];
+        };
         if (filesData.ok) {
           setFiles(filesData.files || []);
           if (data.writtenFiles?.[0]) {
@@ -324,7 +289,9 @@ export function ProjectStudio({
   };
 
   const availableLanguages = useMemo(() => {
-    const langs = Array.from(new Set(ghRepos.map((r) => r.language).filter(Boolean)));
+    const langs = Array.from(
+      new Set(ghRepos.map((r) => r.language).filter(Boolean)),
+    );
     return ['ALL', ...langs];
   }, [ghRepos]);
 
@@ -334,497 +301,808 @@ export function ProjectStudio({
   );
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-      {/* Left Column: Creation & GitHub Import */}
-      <div className="space-y-6 xl:col-span-5">
-        <div className="rounded-xl border border-neutral-800 bg-[#070707] p-5">
-          <div className="mb-5 flex items-center justify-between gap-3 border-b border-neutral-800 pb-4">
-            <h2 className="text-base font-bold text-[#fff3b0]">
-              Nueva Aplicación
-            </h2>
-            <div className="flex items-center gap-1 rounded-lg bg-black p-1 border border-neutral-800">
-              <button
-                type="button"
-                onClick={() => setMode('scratch')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition whitespace-nowrap ${
-                  mode === 'scratch'
-                    ? 'bg-[#d4af37] text-black font-bold'
-                    : 'text-neutral-400 hover:text-white'
-                }`}
+    <View style={styles.container}>
+      {/* Card 1: New Application / GitHub Import */}
+      <View style={styles.card}>
+        <View style={styles.cardHeaderRow}>
+          <Text style={styles.cardTitle}>Nueva Aplicación</Text>
+          <View style={styles.modeToggle}>
+            <TouchableOpacity
+              onPress={() => setMode('scratch')}
+              style={[
+                styles.modeBtn,
+                mode === 'scratch' && styles.modeBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeBtnText,
+                  mode === 'scratch' && styles.modeBtnTextActive,
+                ]}
               >
                 Desde cero
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('github');
-                  if (ghRepos.length === 0) void fetchGithubRepos();
-                }}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition whitespace-nowrap ${
-                  mode === 'github'
-                    ? 'bg-[#d4af37] text-black font-bold'
-                    : 'text-neutral-400 hover:text-white'
-                }`}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setMode('github');
+                if (ghRepos.length === 0) void fetchGithubRepos();
+              }}
+              style={[
+                styles.modeBtn,
+                mode === 'github' && styles.modeBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeBtnText,
+                  mode === 'github' && styles.modeBtnTextActive,
+                ]}
               >
                 GitHub
-              </button>
-            </div>
-          </div>
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
-          {voiceError && (
-            <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-              {voiceError}
-            </div>
-          )}
+        {mode === 'scratch' ? (
+          <View style={styles.formGap}>
+            <View>
+              <Text style={styles.label}>Nombre de la aplicación</Text>
+              <TextInput
+                value={appName}
+                onChangeText={setAppName}
+                placeholder="Ej. Control Flota VIP"
+                placeholderTextColor="#525252"
+                style={styles.input}
+              />
+            </View>
 
-          {mode === 'scratch' ? (
-            <form onSubmit={handleCreateScratch} className="space-y-4">
-              <div>
-                <label htmlFor="tug-app-name" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                  Nombre de la aplicación
-                </label>
-                <input
-                  id="tug-app-name"
-                  type="text"
-                  value={appName}
-                  onChange={(e) => setAppName(e.target.value)}
-                  placeholder="Ej. Control Flota VIP"
-                  className="w-full rounded-lg border border-neutral-800 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="tug-platform" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                    Objetivo
-                  </label>
-                  <select
-                    id="tug-platform"
-                    value={platform}
-                    onChange={(e) => setPlatform(e.target.value as 'hybrid' | 'web' | 'android')}
-                    className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2.5 text-sm text-white focus:border-[#d4af37] focus:outline-none"
-                  >
-                    <option value="hybrid">Web + Android (.APK / .AAB)</option>
-                    <option value="android">Android Nativo / Capacitor</option>
-                    <option value="web">Aplicación Web Autónoma</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="tug-pkg" className="mb-1.5 block text-xs font-medium text-neutral-300">
-                    Package ID (opcional)
-                  </label>
-                  <input
-                    id="tug-pkg"
-                    type="text"
-                    value={packageId}
-                    onChange={(e) => setPackageId(e.target.value)}
-                    placeholder="com.tug777.miapp"
-                    className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2.5 font-mono text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label htmlFor="tug-app-desc" className="text-xs font-medium text-neutral-300">
-                    Descripción / Especificación inicial
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => toggleVoiceDictation('desc')}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                      listeningField === 'desc'
-                        ? 'border-rose-500 bg-rose-950/60 text-rose-200'
-                        : 'border-[#d4af37]/40 bg-black text-[#d4af37] hover:border-[#d4af37]'
-                    }`}
-                  >
-                    {listeningField === 'desc' ? (
-                      <>
-                        <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Detener voz</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Dictar</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <textarea
-                  id="tug-app-desc"
-                  rows={3}
-                  value={appDesc}
-                  onChange={(e) => setAppDesc(e.target.value)}
-                  placeholder="Describe funcionalidades, pantallas o dicta por micrófono..."
-                  className="w-full rounded-lg border border-neutral-800 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-                />
-              </div>
-
-              {createMsg && (
-                <p className="text-xs text-[#fff3b0]">{createMsg}</p>
-              )}
-
-              <button
-                type="submit"
-                disabled={creating}
-                className="tug777-gold-btn inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm disabled:opacity-50"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>{creating ? 'Creando workspace...' : 'Crear Proyecto en Workspace'}</span>
-              </button>
-            </form>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <div className="flex-1">
-                  <label htmlFor="gh-user-input" className="sr-only">
-                    Usuario de GitHub
-                  </label>
-                  <input
-                    id="gh-user-input"
-                    type="text"
-                    value={ghUser}
-                    onChange={(e) => setGhUser(e.target.value)}
-                    placeholder="tairipascacio-design"
-                    className="w-full rounded-lg border border-neutral-800 bg-black px-3 py-2 text-sm text-white focus:border-[#d4af37] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void fetchGithubRepos()}
-                  disabled={ghLoading}
-                  className="tug777-gold-btn rounded-lg px-4 py-2 text-xs whitespace-nowrap disabled:opacity-50"
-                >
-                  {ghLoading ? 'Buscando...' : 'Cargar Repos'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-neutral-500" aria-hidden="true" />
-                  <input
-                    type="search"
-                    aria-label="Filtrar repositorios por nombre"
-                    value={ghQuery}
-                    onChange={(e) => setGhQuery(e.target.value)}
-                    placeholder="Filtrar por nombre..."
-                    className="w-full rounded-lg border border-neutral-800 bg-black py-2 pl-9 pr-3 text-xs text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none"
-                  />
-                </div>
-                <select
-                  aria-label="Filtrar por lenguaje"
-                  value={ghLang}
-                  onChange={(e) => setGhLang(e.target.value)}
-                  className="rounded-lg border border-neutral-800 bg-black px-3 py-2 text-xs text-white focus:border-[#d4af37] focus:outline-none"
-                >
-                  {availableLanguages.map((lang) => (
-                    <option key={lang} value={lang}>
-                      {lang === 'ALL' ? 'Todos los lenguajes' : lang}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {ghError && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
-                  {ghError}
-                </div>
-              )}
-
-              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                {ghLoading ? (
-                  <div className="py-8 text-center text-xs text-neutral-400">
-                    Consultando GitHub API para {ghUser}...
-                  </div>
-                ) : filteredRepos.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-neutral-500">
-                    No se encontraron repositorios con el filtro actual.
-                  </div>
-                ) : (
-                  filteredRepos.map((repo) => (
-                    <div
-                      key={repo.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-neutral-800/90 bg-black/80 px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold text-white">
-                          {repo.name}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-2 text-xs text-neutral-400">
-                          <span>{repo.language}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">{repo.defaultBranch}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">{repo.stars} ★</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCloneRepo(repo)}
-                        disabled={cloningRepo === repo.fullName}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#d4af37]/50 bg-neutral-950 px-3 py-1.5 text-xs font-semibold text-[#d4af37] transition hover:bg-[#d4af37] hover:text-black disabled:opacity-50 whitespace-nowrap"
-                      >
-                        <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{cloningRepo === repo.fullName ? 'Clonando...' : 'Clonar'}</span>
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Project Manager List */}
-        <div className="rounded-xl border border-neutral-800 bg-[#070707] p-5">
-          <div className="mb-4 flex items-center justify-between border-b border-neutral-800 pb-3">
-            <h2 className="text-base font-bold text-[#fff3b0]">
-              Gestor de Proyectos
-            </h2>
-            <span className="font-mono text-xs tabular-nums text-neutral-400">
-              {projects.length} en workspace
-            </span>
-          </div>
-
-          {projects.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-neutral-800 px-4 py-8 text-center text-xs text-neutral-500">
-              Aún no hay proyectos en el workspace. Crea uno desde cero o clona un repositorio desde GitHub.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {projects.map((proj) => {
-                const isSelected = selectedProject?.id === proj.id;
-                return (
-                  <div
-                    key={proj.id}
-                    className={`rounded-lg border p-3.5 transition ${
-                      isSelected
-                        ? 'border-[#d4af37] bg-neutral-950'
-                        : 'border-neutral-800 bg-black/70 hover:border-neutral-700'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProject(proj.id)}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <div className="truncate text-sm font-bold text-white">
-                          {proj.name}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400">
-                          <span className="font-mono text-[#d4af37]">v{proj.version}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{proj.platform.toUpperCase()}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{proj.source === 'github' ? 'GitHub' : 'Local'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="capitalize">{proj.status}</span>
-                        </div>
-                      </button>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onQuickBuild(proj.id, 'web')}
-                          className="rounded-md border border-neutral-700 bg-black px-2.5 py-1 text-xs font-medium text-neutral-200 hover:border-[#d4af37] hover:text-[#d4af37] whitespace-nowrap"
-                        >
-                          Web
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onQuickBuild(proj.id, 'apk')}
-                          className="rounded-md border border-[#d4af37]/50 bg-black px-2.5 py-1 text-xs font-semibold text-[#d4af37] hover:bg-[#d4af37] hover:text-black whitespace-nowrap"
-                        >
-                          .APK
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Right Column: Active Project + /v1/ai Orchestrator + File Inspector */}
-      <div className="space-y-6 xl:col-span-7">
-        <div className="rounded-xl border border-neutral-800 bg-[#070707] p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-[#fff3b0]">
-                Orquestador de Código IA (/v1/ai)
-              </h2>
-              <p className="mt-0.5 text-xs text-neutral-400">
-                {selectedProject
-                  ? `Workspace activo: ${selectedProject.workspacePath}`
-                  : 'Selecciona o crea un proyecto para generar o modificar archivos'}
-              </p>
-            </div>
-            {selectedProject && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onQuickBuild(selectedProject.id, 'apk')}
-                  className="tug777-gold-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs whitespace-nowrap"
-                >
-                  <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Compilar .APK</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onQuickBuild(selectedProject.id, 'aab')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af37]/50 bg-black px-3.5 py-2 text-xs font-semibold text-[#d4af37] hover:bg-neutral-900 whitespace-nowrap"
-                >
-                  <span>.AAB</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <form onSubmit={handleAiScaffold} className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <label htmlFor="ai-provider-select" className="text-xs font-medium text-neutral-300">
-                  Modelo / Ruta:
-                </label>
-                <select
-                  id="ai-provider-select"
-                  value={aiProvider}
-                  onChange={(e) => setAiProvider(e.target.value as 'gemini' | 'custom')}
-                  className="rounded-md border border-neutral-800 bg-black px-2.5 py-1.5 text-xs text-white focus:border-[#d4af37] focus:outline-none"
-                >
-                  <option value="gemini">
-                    Gemini ({configuredGeminiModel} · .env)
-                  </option>
-                  <option value="custom">
-                    Endpoint Propio ({configuredCustomModel})
-                  </option>
-                </select>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => toggleVoiceDictation('ai')}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                  listeningField === 'ai'
-                    ? 'border-rose-500 bg-rose-950/60 text-rose-200'
-                    : 'border-[#d4af37]/40 bg-black text-[#d4af37] hover:border-[#d4af37]'
-                }`}
-              >
-                {listeningField === 'ai' ? (
-                  <>
-                    <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Escuchando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Dictado por Voz</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <textarea
-              aria-label="Instrucción para el router de IA"
-              rows={3}
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              disabled={!selectedProject}
-              placeholder={
-                selectedProject
-                  ? 'Ej. Construye una pantalla de inicio con calculadora financiera en negro y dorado y guarda en index.html...'
-                  : 'Primero crea o clona un proyecto...'
+            <SelectField
+              label="Objetivo"
+              value={platform}
+              onChange={(val) =>
+                setPlatform(val as 'hybrid' | 'web' | 'android')
               }
-              className="w-full rounded-lg border border-neutral-800 bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 focus:border-[#d4af37] focus:outline-none disabled:opacity-40"
+              options={[
+                { label: 'Web + Android (.APK / .AAB)', value: 'hybrid' },
+                { label: 'Android Nativo / Capacitor', value: 'android' },
+                { label: 'Aplicación Web Autónoma', value: 'web' },
+              ]}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-neutral-500">
-                Cada cambio auto-inyecta la marca de agua TUG777 obligatoria antes de compilar.
-              </span>
-              <button
-                type="submit"
-                disabled={!selectedProject || aiRunning || !aiPrompt.trim()}
-                className="tug777-gold-btn inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs whitespace-nowrap disabled:opacity-40"
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{aiRunning ? 'Orquestando código...' : 'Generar / Modificar en Workspace'}</span>
-              </button>
-            </div>
-          </form>
+            <View>
+              <Text style={styles.label}>Package ID (opcional)</Text>
+              <TextInput
+                value={packageId}
+                onChangeText={setPackageId}
+                autoCapitalize="none"
+                placeholder="com.tug777.miapp"
+                placeholderTextColor="#525252"
+                style={[styles.input, styles.mono]}
+              />
+            </View>
 
-          {aiStatusMsg && (
-            <div
-              className={`mt-4 rounded-lg border px-3.5 py-2.5 text-xs ${
-                aiStatusMsg.ok
-                  ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-                  : 'border-rose-500/40 bg-rose-950/30 text-rose-200'
-              }`}
+            <View>
+              <Text style={styles.label}>
+                Descripción / Especificación inicial
+              </Text>
+              <TextInput
+                value={appDesc}
+                onChangeText={setAppDesc}
+                multiline
+                numberOfLines={3}
+                textAlignVertical="top"
+                placeholder="Describe funcionalidades, pantallas o arquitectura..."
+                placeholderTextColor="#525252"
+                style={[styles.input, styles.textarea]}
+              />
+            </View>
+
+            {createMsg ? (
+              <Text style={styles.feedbackGold}>{createMsg}</Text>
+            ) : null}
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={creating}
+              onPress={() => void handleCreateScratch()}
+              style={[styles.goldBtnWrap, creating && styles.disabled]}
             >
-              {aiStatusMsg.text}
-            </div>
-          )}
-        </div>
+              <LinearGradient
+                colors={['#f3d97d', '#d4af37', '#9d741c']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.goldBtn}
+              >
+                <Ionicons name="add" size={16} color="#050505" />
+                <Text style={styles.goldBtnText}>
+                  {creating
+                    ? 'Creando workspace...'
+                    : 'Crear Proyecto en Workspace'}
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.formGap}>
+            <View style={styles.rowGap}>
+              <TextInput
+                value={ghUser}
+                onChangeText={setGhUser}
+                autoCapitalize="none"
+                placeholder="tairipascacio-design"
+                placeholderTextColor="#525252"
+                style={[styles.input, { flex: 1 }]}
+              />
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={ghLoading}
+                onPress={() => void fetchGithubRepos()}
+                style={[styles.goldCompactWrap, ghLoading && styles.disabled]}
+              >
+                <LinearGradient
+                  colors={['#f3d97d', '#d4af37', '#9d741c']}
+                  style={styles.goldCompactBtn}
+                >
+                  <Text style={styles.goldCompactText}>
+                    {ghLoading ? 'Buscando...' : 'Cargar Repos'}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
 
-        {/* Workspace Files Inspector */}
-        <div className="rounded-xl border border-neutral-800 bg-[#070707] p-5">
-          <div className="mb-3 flex items-center justify-between border-b border-neutral-800 pb-3">
-            <div className="flex items-center gap-2">
-              <Code2 className="h-4 w-4 text-[#d4af37]" aria-hidden="true" />
-              <h3 className="text-sm font-bold text-white">
-                Archivos del Workspace
-              </h3>
-            </div>
-            {selectedProject && (
-              <span className="font-mono text-xs text-neutral-400">
-                {selectedProject.packageId}
-              </span>
-            )}
-          </div>
+            <View style={styles.searchWrap}>
+              <Ionicons
+                name="search"
+                size={15}
+                color="#737373"
+                style={styles.searchIcon}
+              />
+              <TextInput
+                value={ghQuery}
+                onChangeText={setGhQuery}
+                placeholder="Filtrar por nombre..."
+                placeholderTextColor="#525252"
+                style={[styles.input, { paddingLeft: 34 }]}
+              />
+            </View>
 
-          {!selectedProject ? (
-            <div className="flex items-center gap-2 py-8 text-xs text-neutral-500">
-              <FolderGit2 className="h-4 w-4" aria-hidden="true" />
-              <span>Sin proyecto seleccionado.</span>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-              <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-neutral-800 bg-black p-2 md:col-span-4">
-                {files.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setActiveFile(f)}
-                    className={`w-full truncate rounded px-2.5 py-1.5 text-left font-mono text-xs transition ${
-                      activeFile === f
-                        ? 'bg-[#d4af37]/20 text-[#fff3b0]'
-                        : 'text-neutral-400 hover:bg-neutral-900 hover:text-white'
-                    }`}
+            <SelectField
+              value={ghLang}
+              onChange={setGhLang}
+              options={availableLanguages.map((l) => ({
+                label: l === 'ALL' ? 'Todos los lenguajes' : l,
+                value: l,
+              }))}
+            />
+
+            {ghError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{ghError}</Text>
+              </View>
+            ) : null}
+
+            <View style={styles.repoList}>
+              {ghLoading ? (
+                <View style={styles.centerMsg}>
+                  <ActivityIndicator size="small" color="#d4af37" />
+                  <Text style={styles.mutedText}>
+                    Consultando GitHub API para {ghUser}...
+                  </Text>
+                </View>
+              ) : filteredRepos.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  No se encontraron repositorios con el filtro actual.
+                </Text>
+              ) : (
+                filteredRepos.map((repo) => (
+                  <View key={repo.id} style={styles.repoRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.repoName} numberOfLines={1}>
+                        {repo.name}
+                      </Text>
+                      <Text style={styles.repoMeta}>
+                        {repo.language} · {repo.defaultBranch} · {repo.stars} ★
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => void handleCloneRepo(repo)}
+                      disabled={cloningRepo === repo.fullName}
+                      style={[
+                        styles.outlineGoldBtn,
+                        cloningRepo === repo.fullName && styles.disabled,
+                      ]}
+                    >
+                      <Ionicons name="git-branch" size={14} color="#d4af37" />
+                      <Text style={styles.outlineGoldText}>
+                        {cloningRepo === repo.fullName ? 'Clonando...' : 'Clonar'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* Card 2: Project Manager List */}
+      <View style={styles.card}>
+        <View style={styles.cardHeaderRow}>
+          <Text style={styles.cardTitle}>Gestor de Proyectos</Text>
+          <Text style={[styles.mutedText, styles.mono]}>
+            {projects.length} en workspace
+          </Text>
+        </View>
+
+        {projects.length === 0 ? (
+          <View style={styles.dashedBox}>
+            <Text style={styles.emptyText}>
+              Aún no hay proyectos en el workspace. Crea uno desde cero o clona
+              un repositorio desde GitHub.
+            </Text>
+          </View>
+        ) : (
+          <View style={{ gap: 10 }}>
+            {projects.map((proj) => {
+              const isSelected = selectedProject?.id === proj.id;
+              return (
+                <TouchableOpacity
+                  key={proj.id}
+                  activeOpacity={0.85}
+                  onPress={() => onSelectProject(proj.id)}
+                  style={[
+                    styles.projectItem,
+                    isSelected && styles.projectItemActive,
+                  ]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.projectTitle} numberOfLines={1}>
+                      {proj.name}
+                    </Text>
+                    <Text style={styles.projectMeta}>
+                      v{proj.version} · {proj.platform.toUpperCase()} ·{' '}
+                      {proj.source === 'github' ? 'GitHub' : 'Local'} ·{' '}
+                      {proj.status}
+                    </Text>
+                  </View>
+                  <View style={styles.quickActionRow}>
+                    <TouchableOpacity
+                      onPress={() => onQuickBuild(proj.id, 'web')}
+                      style={styles.quickWebBtn}
+                    >
+                      <Text style={styles.quickWebText}>Web</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => onQuickBuild(proj.id, 'apk')}
+                      style={styles.quickApkBtn}
+                    >
+                      <Text style={styles.quickApkText}>.APK</Text>
+                    </TouchableOpacity>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      {/* Card 3: /v1/ai Code Orchestrator */}
+      <View style={styles.card}>
+        <View style={styles.cardHeaderCol}>
+          <Text style={styles.cardTitle}>Orquestador de Código IA (/v1/ai)</Text>
+          <Text style={styles.mutedText}>
+            {selectedProject
+              ? `Workspace activo: ${selectedProject.workspacePath}`
+              : 'Selecciona o crea un proyecto para generar o modificar archivos'}
+          </Text>
+          {selectedProject ? (
+            <View style={[styles.rowGap, { marginTop: 10 }]}>
+              <TouchableOpacity
+                onPress={() => onQuickBuild(selectedProject.id, 'apk')}
+                style={styles.goldCompactWrap}
+              >
+                <LinearGradient
+                  colors={['#f3d97d', '#d4af37', '#9d741c']}
+                  style={styles.goldCompactBtn}
+                >
+                  <Ionicons name="hammer" size={14} color="#050505" />
+                  <Text style={styles.goldCompactText}>Compilar .APK</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => onQuickBuild(selectedProject.id, 'aab')}
+                style={styles.outlineGoldBtn}
+              >
+                <Text style={styles.outlineGoldText}>.AAB</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.formGap}>
+          <SelectField
+            label="Modelo / Ruta:"
+            value={aiProvider}
+            onChange={(val) => setAiProvider(val as 'gemini' | 'custom')}
+            options={[
+              {
+                label: `Gemini (${configuredGeminiModel} · .env)`,
+                value: 'gemini',
+              },
+              {
+                label: `Endpoint Propio (${configuredCustomModel})`,
+                value: 'custom',
+              },
+            ]}
+          />
+
+          <TextInput
+            value={aiPrompt}
+            onChangeText={setAiPrompt}
+            editable={Boolean(selectedProject)}
+            multiline
+            numberOfLines={3}
+            textAlignVertical="top"
+            placeholder={
+              selectedProject
+                ? 'Ej. Construye una pantalla de inicio con calculadora financiera en negro y dorado y guarda en index.html...'
+                : 'Primero crea o clona un proyecto...'
+            }
+            placeholderTextColor="#525252"
+            style={[
+              styles.input,
+              styles.textarea,
+              !selectedProject && styles.disabled,
+            ]}
+          />
+
+          <Text style={styles.hintText}>
+            Cada cambio auto-inyecta la marca de agua tug777 obligatoria antes
+            de compilar.
+          </Text>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={!selectedProject || aiRunning || !aiPrompt.trim()}
+            onPress={() => void handleAiScaffold()}
+            style={[
+              styles.goldBtnWrap,
+              (!selectedProject || aiRunning || !aiPrompt.trim()) &&
+                styles.disabled,
+            ]}
+          >
+            <LinearGradient
+              colors={['#f3d97d', '#d4af37', '#9d741c']}
+              style={styles.goldBtn}
+            >
+              {aiRunning ? (
+                <ActivityIndicator size="small" color="#050505" />
+              ) : (
+                <Ionicons name="sparkles" size={15} color="#050505" />
+              )}
+              <Text style={styles.goldBtnText}>
+                {aiRunning
+                  ? 'Orquestando código...'
+                  : 'Generar / Modificar en Workspace'}
+              </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+
+          {aiStatusMsg ? (
+            <View
+              style={aiStatusMsg.ok ? styles.successBox : styles.errorBox}
+            >
+              <Text
+                style={aiStatusMsg.ok ? styles.successText : styles.errorText}
+              >
+                {aiStatusMsg.text}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+
+      {/* Card 4: Workspace Files Inspector */}
+      <View style={styles.card}>
+        <View style={styles.cardHeaderRow}>
+          <View style={styles.rowIconTitle}>
+            <Ionicons name="code-slash" size={16} color="#d4af37" />
+            <Text style={styles.cardTitle}>Archivos del Workspace</Text>
+          </View>
+          {selectedProject ? (
+            <Text style={[styles.mutedText, styles.mono]} numberOfLines={1}>
+              {selectedProject.packageId}
+            </Text>
+          ) : null}
+        </View>
+
+        {!selectedProject ? (
+          <Text style={styles.emptyText}>Sin proyecto seleccionado.</Text>
+        ) : (
+          <View style={{ gap: 10 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6 }}
+            >
+              {files.map((f) => (
+                <TouchableOpacity
+                  key={f}
+                  onPress={() => setActiveFile(f)}
+                  style={[
+                    styles.fileChip,
+                    activeFile === f && styles.fileChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.fileChipText,
+                      activeFile === f && styles.fileChipTextActive,
+                    ]}
                   >
                     {f}
-                  </button>
-                ))}
-              </div>
-              <div className="md:col-span-8">
-                <div className="flex items-center justify-between rounded-t-lg border border-b-0 border-neutral-800 bg-neutral-950 px-3 py-1.5">
-                  <span className="font-mono text-xs text-[#d4af37]">
-                    {activeFile || 'Selecciona un archivo'}
-                  </span>
-                  <TerminalSquare className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
-                </div>
-                <pre className="max-h-64 overflow-auto rounded-b-lg border border-neutral-800 bg-black p-3 font-mono text-xs leading-relaxed text-neutral-300">
-                  {fileContent || '// Selecciona un archivo del árbol para inspeccionar su contenido'}
-                </pre>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={styles.codeBox}>
+              <View style={styles.codeHeader}>
+                <Text style={styles.codeHeaderTitle}>
+                  {activeFile || 'Selecciona un archivo'}
+                </Text>
+                <Ionicons name="terminal" size={14} color="#737373" />
+              </View>
+              <ScrollView style={styles.codeScroll} nestedScrollEnabled>
+                <Text style={styles.codeBody}>
+                  {fileContent ||
+                    '// Selecciona un archivo del árbol para inspeccionar su contenido'}
+                </Text>
+              </ScrollView>
+            </View>
+          </View>
+        )}
+      </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    gap: 16,
+  },
+  card: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#070707',
+    padding: 16,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#262626',
+    paddingBottom: 12,
+    marginBottom: 14,
+  },
+  cardHeaderCol: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#262626',
+    paddingBottom: 12,
+    marginBottom: 14,
+  },
+  rowIconTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#fff3b0',
+  },
+  modeToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#000000',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#262626',
+    padding: 3,
+    gap: 4,
+  },
+  modeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  modeBtnActive: {
+    backgroundColor: '#d4af37',
+  },
+  modeBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#a3a3a3',
+  },
+  modeBtnTextActive: {
+    color: '#000000',
+    fontWeight: '700',
+  },
+  formGap: {
+    gap: 12,
+  },
+  rowGap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  label: {
+    marginBottom: 6,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#d4d4d4',
+  },
+  input: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#000000',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: '#ffffff',
+  },
+  textarea: {
+    minHeight: 80,
+  },
+  mono: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 12,
+  },
+  goldBtnWrap: {
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  goldBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  goldBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#050505',
+  },
+  goldCompactWrap: {
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  goldCompactBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  goldCompactText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#050505',
+  },
+  outlineGoldBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.5)',
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  outlineGoldText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#d4af37',
+  },
+  searchWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  searchIcon: {
+    position: 'absolute',
+    left: 11,
+    zIndex: 2,
+  },
+  repoList: {
+    gap: 8,
+  },
+  repoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: 'rgba(0,0,0,0.85)',
+    padding: 12,
+  },
+  repoName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  repoMeta: {
+    marginTop: 2,
+    fontSize: 11,
+    color: '#a3a3a3',
+  },
+  projectItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    padding: 12,
+  },
+  projectItemActive: {
+    borderColor: '#d4af37',
+    backgroundColor: '#0a0a0a',
+  },
+  projectTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  projectMeta: {
+    marginTop: 3,
+    fontSize: 11,
+    color: '#a3a3a3',
+  },
+  quickActionRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  quickWebBtn: {
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#404040',
+    backgroundColor: '#000000',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  quickWebText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#e5e5e5',
+  },
+  quickApkBtn: {
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.5)',
+    backgroundColor: '#000000',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  quickApkText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#d4af37',
+  },
+  fileChip: {
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#000000',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  fileChipActive: {
+    borderColor: '#d4af37',
+    backgroundColor: 'rgba(212,175,55,0.18)',
+  },
+  fileChipText: {
+    fontSize: 11,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    color: '#a3a3a3',
+  },
+  fileChipTextActive: {
+    color: '#fff3b0',
+    fontWeight: '700',
+  },
+  codeBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#262626',
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  codeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0a0a0a',
+    borderBottomWidth: 1,
+    borderBottomColor: '#262626',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  codeHeaderTitle: {
+    fontSize: 11,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    color: '#d4af37',
+  },
+  codeScroll: {
+    maxHeight: 240,
+    padding: 12,
+  },
+  codeBody: {
+    fontSize: 11,
+    lineHeight: 17,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    color: '#d4d4d4',
+  },
+  centerMsg: {
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 20,
+  },
+  dashedBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#262626',
+    padding: 20,
+  },
+  emptyText: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#737373',
+  },
+  mutedText: {
+    fontSize: 12,
+    color: '#a3a3a3',
+  },
+  hintText: {
+    fontSize: 11,
+    color: '#737373',
+  },
+  feedbackGold: {
+    fontSize: 12,
+    color: '#fff3b0',
+  },
+  errorBox: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(244,63,94,0.4)',
+    backgroundColor: 'rgba(76,5,25,0.4)',
+    padding: 10,
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#fecdd3',
+  },
+  successBox: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.4)',
+    backgroundColor: 'rgba(6,78,59,0.35)',
+    padding: 10,
+  },
+  successText: {
+    fontSize: 12,
+    color: '#a7f3d0',
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+});

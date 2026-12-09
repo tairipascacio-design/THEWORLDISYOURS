@@ -16,6 +16,18 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
+        val envFile = rootProject.file(".env")
+        var expoApiUrl = System.getenv("EXPO_PUBLIC_API_URL") ?: ""
+        if (expoApiUrl.isBlank() && envFile.exists()) {
+            envFile.readLines().forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("EXPO_PUBLIC_API_URL=")) {
+                    expoApiUrl = trimmed.substringAfter("=").trim().trim('"')
+                }
+            }
+        }
+        buildConfigField("String", "EXPO_PUBLIC_API_URL", "\"${expoApiUrl.replace("\"", "\\\"")}\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
